@@ -1,0 +1,1 @@
+"""Código compartilhado pelas duas versões do projeto (FastAPI e Streamlit)."""
