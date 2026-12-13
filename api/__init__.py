@@ -1,0 +1,1 @@
+"""API em FastAPI para a análise de partidas de futebol."""
