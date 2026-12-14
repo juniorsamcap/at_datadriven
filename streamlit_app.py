@@ -40,6 +40,7 @@ ORIGENS_DO_GOL = {
     "From Goal Kick": "Tiro de meta",
     "From Keeper": "Bola do goleiro",
     "From Kick Off": "Saída de bola",
+    "Other": "Outra jogada",
 }
 NOMES_DOS_CARTOES = {
     "Yellow Card": "Amarelo",
@@ -85,6 +86,13 @@ def _fase(periodo: int) -> str:
     return "Tempo regular" if periodo in PERIODOS_TEMPO_REGULAR else "Prorrogação"
 
 
+def _como_saiu(gol: dict) -> str:
+    """Gol de pênalti aparece como Pênalti, e os outros pela origem da jogada."""
+    if gol["penalti"]:
+        return "Pênalti"
+    return ORIGENS_DO_GOL.get(gol["origem"], gol["origem"])
+
+
 def montar_tabela_de_gols(gols: list, apelidos: dict) -> pd.DataFrame:
     linhas = []
     for gol in gols:
@@ -95,7 +103,7 @@ def montar_tabela_de_gols(gols: list, apelidos: dict) -> pd.DataFrame:
                 "Time": gol["time"],
                 "Jogador": apelidos.get(gol["jogador"], gol["jogador"]),
                 "Assistência": apelidos.get(gol["assistencia"], gol["assistencia"]) or "-",
-                "Como saiu": ORIGENS_DO_GOL.get(gol["origem"], gol["origem"]),
+                "Como saiu": _como_saiu(gol),
                 "Pênalti": "Sim" if gol["penalti"] else "Não",
                 "Gol contra": "Sim" if gol["contra"] else "Não",
             }
