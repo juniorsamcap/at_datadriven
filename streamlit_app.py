@@ -1,7 +1,8 @@
 """Interface em Streamlit para explorar uma partida de futebol.
 
-Mostro o resultado, os eventos principais (gols e cartões) e o perfil de cada
-jogador. Para rodar, na raiz do projeto:
+Mostro o resultado, os eventos principais com filtros, as estatísticas dos
+jogadores em tabela e em gráfico, o perfil de cada jogador e a comparação
+entre dois jogadores. Para rodar, na raiz do projeto:
     python -m streamlit run streamlit_app.py
 """
 
@@ -13,6 +14,8 @@ from nucleo.eventos import PERIODOS_TEMPO_REGULAR
 from nucleo.partida import carregar_partida
 
 ID_PADRAO = 3888705
+TODOS_OS_TIMES = "Os dois times"
+OPCOES_DE_EVENTOS = ["Gols e cartões", "Só gols", "Só cartões"]
 
 # A StatsBomb registra tudo em inglês, então traduzo só o que aparece nas tabelas.
 ORIGENS_DO_GOL = {
@@ -29,6 +32,37 @@ NOMES_DOS_CARTOES = {
     "Yellow Card": "Amarelo",
     "Second Yellow": "Segundo amarelo",
     "Red Card": "Vermelho",
+}
+
+COLUNAS_DOS_GOLS = [
+    "Minuto", "Fase", "Time", "Jogador", "Assistência", "Como saiu", "Pênalti", "Gol contra",
+]
+COLUNAS_DOS_CARTOES = ["Minuto", "Fase", "Time", "Jogador", "Cartão"]
+
+ROTULOS_DA_TABELA = {
+    "nome_curto": "Jogador",
+    "nome": "Nome completo",
+    "time": "Time",
+    "camisa": "Camisa",
+    "minutos_jogados": "Minutos",
+    "passes": "Passes",
+    "passes_certos": "Passes certos",
+    "finalizacoes": "Finalizações",
+    "gols": "Gols",
+    "desarmes": "Desarmes",
+}
+ESTATISTICAS_DO_GRAFICO = [
+    "Passes", "Passes certos", "Finalizações", "Gols", "Desarmes", "Minutos",
+]
+
+# Estatística que aparece na comparação e a coluna da tabela de onde ela vem.
+ESTATISTICAS_DA_COMPARACAO = {
+    "Passes": "passes",
+    "Passes certos": "passes_certos",
+    "Finalizações": "finalizacoes",
+    "Gols": "gols",
+    "Desarmes": "desarmes",
+    "Minutos": "minutos_jogados",
 }
 
 st.set_page_config(page_title="Análise de Partidas de Futebol", layout="wide")
@@ -53,7 +87,7 @@ def montar_tabela_de_gols(gols: list, apelidos: dict) -> pd.DataFrame:
                 "Gol contra": "Sim" if gol["contra"] else "Não",
             }
         )
-    return pd.DataFrame(linhas)
+    return pd.DataFrame(linhas, columns=COLUNAS_DOS_GOLS)
 
 
 def montar_tabela_de_cartoes(cartoes: list, apelidos: dict) -> pd.DataFrame:
@@ -68,7 +102,49 @@ def montar_tabela_de_cartoes(cartoes: list, apelidos: dict) -> pd.DataFrame:
                 "Cartão": NOMES_DOS_CARTOES.get(cartao["cartao"], cartao["cartao"]),
             }
         )
+    return pd.DataFrame(linhas, columns=COLUNAS_DOS_CARTOES)
+
+
+def filtrar_por_time(dados: pd.DataFrame, coluna: str, time_escolhido: str) -> pd.DataFrame:
+    """Devolve só as linhas do time escolhido, ou tudo quando são os dois times."""
+    if time_escolhido == TODOS_OS_TIMES:
+        return dados
+    return dados[dados[coluna] == time_escolhido]
+
+
+def rotulo_do_jogador(dados: pd.DataFrame, indice: int) -> str:
+    """Texto que aparece nas caixas de escolha, por exemplo: Pelé (Brazil)."""
+    return f"{dados.loc[indice, 'nome_curto']} ({dados.loc[indice, 'time']})"
+
+
+def montar_comparacao(dados: pd.DataFrame, primeiro: int, segundo: int) -> pd.DataFrame:
+    """Compara dois jogadores estatística por estatística."""
+    nome1 = rotulo_do_jogador(dados, primeiro)
+    nome2 = rotulo_do_jogador(dados, segundo)
+
+    linhas = []
+    for estatistica, coluna in ESTATISTICAS_DA_COMPARACAO.items():
+        valor1 = int(dados.loc[primeiro, coluna])
+        valor2 = int(dados.loc[segundo, coluna])
+        if valor1 > valor2:
+            lider = nome1
+        elif valor2 > valor1:
+            lider = nome2
+        else:
+            lider = "Empate"
+        linhas.append(
+            {"Estatística": estatistica, nome1: valor1, nome2: valor2, "Quem tem mais": lider}
+        )
     return pd.DataFrame(linhas)
+
+
+def mostrar_eventos(titulo: str, eventos: pd.DataFrame, time_escolhido: str, texto_vazio: str):
+    st.markdown(f"#### {titulo}")
+    eventos = filtrar_por_time(eventos, "Time", time_escolhido)
+    if eventos.empty:
+        st.info(texto_vazio)
+    else:
+        st.dataframe(eventos, hide_index=True, width="stretch")
 
 
 # ---------- Barra lateral: escolha da partida ----------
@@ -100,6 +176,16 @@ principais = partida["principais"]
 totais = principais["totais"]
 apelidos = partida["apelidos"]
 
+# ---------- Barra lateral: filtro de time ----------
+
+with st.sidebar:
+    st.header("Filtros")
+    time_escolhido = st.selectbox(
+        "Time", [TODOS_OS_TIMES] + sorted(tabela["time"].unique())
+    )
+
+tabela_filtrada = filtrar_por_time(tabela, "time", time_escolhido)
+
 # ---------- Resultado ----------
 
 st.subheader(principais["resumo_do_resultado"])
@@ -110,43 +196,74 @@ coluna2.metric("Gols na prorrogação", totais["gols_prorrogacao"])
 coluna3.metric("Gols do jogo", totais["gols_do_jogo"])
 coluna4.metric("Pênaltis convertidos na disputa", totais["penaltis_convertidos"])
 
-aba_eventos, aba_perfil = st.tabs(["Eventos principais", "Perfil do jogador"])
+aba_eventos, aba_estatisticas, aba_perfil, aba_comparacao = st.tabs(
+    ["Eventos principais", "Estatísticas", "Perfil do jogador", "Comparar jogadores"]
+)
 
 # ---------- Aba 1: eventos principais ----------
 
 with aba_eventos:
-    st.markdown("#### Gols")
-    if partida["gols"]:
-        st.dataframe(
+    mostrar = st.radio("O que mostrar", OPCOES_DE_EVENTOS, horizontal=True)
+
+    if mostrar in ("Gols e cartões", "Só gols"):
+        mostrar_eventos(
+            "Gols",
             montar_tabela_de_gols(partida["gols"], apelidos),
-            hide_index=True,
-            width="stretch",
+            time_escolhido,
+            "Não houve gols com esse filtro.",
         )
-    else:
-        st.info("Não houve gols nesta partida.")
 
-    st.markdown("#### Cartões")
-    if partida["cartoes"]:
-        st.dataframe(
+    if mostrar in ("Gols e cartões", "Só cartões"):
+        mostrar_eventos(
+            "Cartões",
             montar_tabela_de_cartoes(partida["cartoes"], apelidos),
+            time_escolhido,
+            "Não houve cartões com esse filtro.",
+        )
+
+# ---------- Aba 2: estatísticas dos jogadores ----------
+
+with aba_estatisticas:
+    if tabela_filtrada.empty:
+        st.info("Não encontrei jogadores para esse filtro.")
+    else:
+        tabela_exibida = tabela_filtrada.rename(columns=ROTULOS_DA_TABELA)
+
+        st.markdown("#### Tabela de estatísticas")
+        st.caption("Clique no título de uma coluna para ordenar.")
+        st.dataframe(
+            tabela_exibida.drop(columns=["Nome completo"]),
             hide_index=True,
             width="stretch",
         )
-    else:
-        st.info("Não houve cartões nesta partida.")
 
-# ---------- Aba 2: perfil do jogador ----------
+        st.markdown("#### Gráfico de barras")
+        escolha1, escolha2 = st.columns(2)
+        estatistica = escolha1.selectbox("Estatística", ESTATISTICAS_DO_GRAFICO)
+        quantidade = escolha2.slider("Quantidade de jogadores", 3, 20, 10)
+
+        maiores = tabela_exibida.nlargest(quantidade, estatistica)
+        st.bar_chart(
+            maiores,
+            x="Jogador",
+            y=estatistica,
+            color="Time",
+            horizontal=True,
+            sort=f"-{estatistica}",
+        )
+
+# ---------- Aba 3: perfil do jogador ----------
 
 with aba_perfil:
-    if tabela.empty:
-        st.info("Não encontrei jogadores para esta partida.")
+    if tabela_filtrada.empty:
+        st.info("Não encontrei jogadores para esse filtro.")
     else:
         posicao = st.selectbox(
             "Jogador",
-            options=list(tabela.index),
-            format_func=lambda i: f"{tabela.loc[i, 'nome_curto']} ({tabela.loc[i, 'time']})",
+            options=list(tabela_filtrada.index),
+            format_func=lambda i: rotulo_do_jogador(tabela_filtrada, i),
         )
-        jogador = tabela.loc[posicao]
+        jogador = tabela_filtrada.loc[posicao]
 
         st.markdown(
             f"**{jogador['nome']}** · camisa {jogador['camisa']} · {jogador['time']}"
@@ -163,3 +280,46 @@ with aba_perfil:
         c3.metric("Finalizações", int(jogador["finalizacoes"]))
         c4.metric("Gols", int(jogador["gols"]))
         c5.metric("Desarmes", int(jogador["desarmes"]))
+
+# ---------- Aba 4: comparação entre dois jogadores ----------
+
+with aba_comparacao:
+    if len(tabela) < 2:
+        st.info("Preciso de pelo menos dois jogadores para comparar.")
+    else:
+        st.caption("A comparação usa todos os jogadores da partida, sem o filtro de time.")
+
+        opcoes = list(tabela.index)
+        escolha_a, escolha_b = st.columns(2)
+        primeiro = escolha_a.selectbox(
+            "Primeiro jogador",
+            opcoes,
+            format_func=lambda i: rotulo_do_jogador(tabela, i),
+        )
+        segundo = escolha_b.selectbox(
+            "Segundo jogador",
+            opcoes,
+            index=1,
+            format_func=lambda i: rotulo_do_jogador(tabela, i),
+        )
+
+        if primeiro == segundo:
+            st.warning("Escolha dois jogadores diferentes para comparar.")
+        else:
+            comparacao = montar_comparacao(tabela, primeiro, segundo)
+            nomes = [rotulo_do_jogador(tabela, primeiro), rotulo_do_jogador(tabela, segundo)]
+
+            st.dataframe(comparacao, hide_index=True, width="stretch")
+
+            por_estatistica = comparacao.set_index("Estatística")[nomes]
+            grafico1, grafico2 = st.columns(2)
+            with grafico1:
+                st.markdown("#### Passes")
+                st.bar_chart(
+                    por_estatistica.loc[["Passes", "Passes certos"]], stack=False
+                )
+            with grafico2:
+                st.markdown("#### Finalizações, gols e desarmes")
+                st.bar_chart(
+                    por_estatistica.loc[["Finalizações", "Gols", "Desarmes"]], stack=False
+                )
