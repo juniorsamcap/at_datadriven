@@ -19,7 +19,7 @@ Praticar a construção de uma aplicação orientada a dados do começo ao fim: 
 
 ## 3. Fonte dos dados
 
-Os dados são da [StatsBomb Open Data](https://github.com/statsbomb/open-data), lidos com a biblioteca `statsbombpy`. Cito a fonte aqui e na interface, como os termos de uso da StatsBomb pedem. Só uso dados abertos e públicos, de partidas de campeonatos que a StatsBomb liberou.
+Os dados são da [StatsBomb Open Data](https://github.com/statsbomb/open-data), lidos com a biblioteca `statsbombpy`. Cito a fonte aqui e na interface, junto com o logo da StatsBomb, como os termos de uso dos dados abertos pedem. O arquivo do logo está na pasta `assets` e foi baixado do [Media Pack oficial](https://statsbomb.com/media-pack/). O logo pertence à StatsBomb e está no projeto só para dar o crédito da fonte. Só uso dados abertos e públicos, de partidas de campeonatos que a StatsBomb liberou.
 
 Partidas que usei nos testes:
 
@@ -33,6 +33,8 @@ at_datadriven/
 ├── api/                    Versão FastAPI
 │   ├── main.py             Endpoints /match_summary e /player_profile
 │   └── schemas.py          Modelos do Pydantic (entrada e saída)
+├── assets/                 Imagens usadas na interface
+│   └── hudl-statsbomb-logo-white.png   Logo da StatsBomb
 ├── nucleo/                 Código compartilhado pelas duas versões
 │   ├── dados.py            Busca eventos e escalações na StatsBomb
 │   ├── eventos.py          Gols, cartões e resultado, separados por fase
