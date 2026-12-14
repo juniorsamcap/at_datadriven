@@ -1,21 +1,34 @@
 """Interface em Streamlit para explorar uma partida de futebol.
 
 Mostro o resultado, os eventos principais com filtros, as estatísticas dos
-jogadores em tabela e em gráfico, o perfil de cada jogador e a comparação
-entre dois jogadores. Para rodar, na raiz do projeto:
+jogadores em tabela e em gráfico, o perfil de cada jogador, a comparação entre
+dois jogadores, o resumo e a narração da partida e um chat com o agente. Para
+rodar, na raiz do projeto:
     python -m streamlit run streamlit_app.py
 """
 
 import pandas as pd
 import streamlit as st
 
+from nucleo.agente import criar_agente, perguntar_ao_agente
 from nucleo.estatisticas import tabela_da_partida
 from nucleo.eventos import PERIODOS_TEMPO_REGULAR
+from nucleo.llm import ErroDoLLM
+from nucleo.narracao import narrar_partida
 from nucleo.partida import carregar_partida
+from nucleo.resumo import gerar_resumo_da_partida
 
 ID_PADRAO = 3888705
 TODOS_OS_TIMES = "Os dois times"
 OPCOES_DE_EVENTOS = ["Gols e cartões", "Só gols", "Só cartões"]
+ESTILOS_DO_TEXTO = {
+    "Resumo direto": "resumo",
+    "Formal": "formal",
+    "Humorístico": "humoristico",
+    "Técnico": "tecnico",
+}
+# Para o agente não receber um histórico enorme, mando só as últimas mensagens.
+MENSAGENS_DE_HISTORICO = 6
 
 # A StatsBomb registra tudo em inglês, então traduzo só o que aparece nas tabelas.
 ORIGENS_DO_GOL = {
@@ -176,6 +189,13 @@ principais = partida["principais"]
 totais = principais["totais"]
 apelidos = partida["apelidos"]
 
+# Quando troco de partida, começo de novo o texto gerado e a conversa com o agente.
+if st.session_state.get("partida_da_sessao") != int(id_partida):
+    st.session_state["partida_da_sessao"] = int(id_partida)
+    st.session_state["texto_gerado"] = None
+    st.session_state["conversa"] = []
+conversa = st.session_state["conversa"]
+
 # ---------- Barra lateral: filtro de time ----------
 
 with st.sidebar:
@@ -196,8 +216,15 @@ coluna2.metric("Gols na prorrogação", totais["gols_prorrogacao"])
 coluna3.metric("Gols do jogo", totais["gols_do_jogo"])
 coluna4.metric("Pênaltis convertidos na disputa", totais["penaltis_convertidos"])
 
-aba_eventos, aba_estatisticas, aba_perfil, aba_comparacao = st.tabs(
-    ["Eventos principais", "Estatísticas", "Perfil do jogador", "Comparar jogadores"]
+aba_eventos, aba_estatisticas, aba_perfil, aba_comparacao, aba_texto, aba_agente = st.tabs(
+    [
+        "Eventos principais",
+        "Estatísticas",
+        "Perfil do jogador",
+        "Comparar jogadores",
+        "Resumo e narração",
+        "Perguntar ao agente",
+    ]
 )
 
 # ---------- Aba 1: eventos principais ----------
@@ -284,7 +311,7 @@ with aba_perfil:
 # ---------- Aba 4: comparação entre dois jogadores ----------
 
 with aba_comparacao:
-    if len(tabela) < 2:
+    if len(tabela) in (0, 1):
         st.info("Preciso de pelo menos dois jogadores para comparar.")
     else:
         st.caption("A comparação usa todos os jogadores da partida, sem o filtro de time.")
@@ -323,3 +350,77 @@ with aba_comparacao:
                 st.bar_chart(
                     por_estatistica.loc[["Finalizações", "Gols", "Desarmes"]], stack=False
                 )
+
+# ---------- Aba 5: resumo e narração ----------
+
+with aba_texto:
+    st.caption(
+        "O código calcula os fatos da partida e o Gemini só escreve o texto. "
+        "Cada clique em Gerar texto usa uma chamada do plano gratuito."
+    )
+    nome_do_estilo = st.selectbox("Estilo do texto", list(ESTILOS_DO_TEXTO))
+
+    if st.button("Gerar texto"):
+        estilo = ESTILOS_DO_TEXTO[nome_do_estilo]
+        try:
+            with st.spinner("O Gemini está escrevendo..."):
+                if estilo == "resumo":
+                    texto = gerar_resumo_da_partida(principais, apelidos)
+                else:
+                    texto = narrar_partida(principais, apelidos, estilo)
+            st.session_state["texto_gerado"] = {"estilo": nome_do_estilo, "texto": texto}
+        except ErroDoLLM as erro:
+            st.error(str(erro))
+
+    gerado = st.session_state["texto_gerado"]
+    if gerado:
+        st.markdown(f"#### {gerado['estilo']}")
+        st.write(gerado["texto"])
+
+# ---------- Aba 6: perguntas ao agente ----------
+
+with aba_agente:
+    st.caption(
+        "Pergunte sobre a partida, por exemplo: Quem deu mais passes na partida? "
+        "Qual jogador teve mais finalizações no primeiro tempo? Compare o Pelé e o Garrincha."
+    )
+
+    area_da_conversa = st.container()
+
+    with st.form("form_pergunta", clear_on_submit=True):
+        pergunta = st.text_input("Sua pergunta")
+        enviar = st.form_submit_button("Perguntar")
+
+    if st.button("Limpar conversa"):
+        conversa.clear()
+
+    if enviar and pergunta.strip():
+        historico = [
+            {"role": mensagem["role"], "content": mensagem["content"]}
+            for mensagem in conversa[-MENSAGENS_DE_HISTORICO:]
+        ]
+        try:
+            with st.spinner("O agente está consultando os dados..."):
+                agente = criar_agente(int(id_partida))
+                resposta = perguntar_ao_agente(agente, pergunta.strip(), historico)
+            conversa.append({"role": "user", "content": pergunta.strip()})
+            conversa.append(
+                {
+                    "role": "assistant",
+                    "content": resposta["texto"],
+                    "passos": resposta["passos"],
+                }
+            )
+        except ErroDoLLM as erro:
+            st.error(str(erro))
+
+    with area_da_conversa:
+        for mensagem in conversa:
+            with st.chat_message(mensagem["role"]):
+                st.write(mensagem["content"])
+                if mensagem.get("passos"):
+                    with st.expander("Ver como o agente chegou a essa resposta"):
+                        for passo in mensagem["passos"]:
+                            st.markdown(f"**Ferramenta usada:** `{passo['ferramenta']}`")
+                            st.json(passo["argumentos"])
+                            st.code(passo["resultado"], language=None)
