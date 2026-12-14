@@ -7,6 +7,8 @@ rodar, na raiz do projeto:
     python -m streamlit run streamlit_app.py
 """
 
+from pathlib import Path
+
 import pandas as pd
 import streamlit as st
 
@@ -29,6 +31,10 @@ ESTILOS_DO_TEXTO = {
 }
 # Para o agente não receber um histórico enorme, mando só as últimas mensagens.
 MENSAGENS_DE_HISTORICO = 6
+
+# Os termos de uso dos dados abertos pedem que a StatsBomb seja citada como
+# fonte junto com o logo dela, então deixo o logo na barra lateral.
+CAMINHO_DO_LOGO = Path(__file__).parent / "assets" / "hudl-statsbomb-logo-white.png"
 
 # A StatsBomb registra tudo em inglês, então traduzo só o que aparece nas tabelas.
 ORIGENS_DO_GOL = {
@@ -210,6 +216,19 @@ with st.sidebar:
     st.header("Filtros")
     time_escolhido = st.selectbox(
         "Time", [TODOS_OS_TIMES] + sorted(tabela["time"].unique())
+    )
+
+# ---------- Barra lateral: fonte dos dados ----------
+
+with st.sidebar:
+    st.divider()
+    st.caption("Fonte dos dados")
+    # Se o arquivo do logo não estiver na pasta assets, o app continua funcionando.
+    if CAMINHO_DO_LOGO.exists():
+        st.image(str(CAMINHO_DO_LOGO), width=200)
+    st.caption(
+        "Dados abertos da StatsBomb, usados aqui só para estudo. "
+        "[Repositório dos dados](https://github.com/statsbomb/open-data)"
     )
 
 tabela_filtrada = filtrar_por_time(tabela, "time", time_escolhido)
